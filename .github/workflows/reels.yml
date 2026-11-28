@@ -1,0 +1,112 @@
+name: Arabacilar Reels Arsivi
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '**/*.mp4'
+      - '**/*.MP4'
+      - '.github/workflows/reels.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reels-archive
+  cancel-in-progress: false
+
+jobs:
+  update-reels:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Video listesini olustur
+        run: |
+          python3 <<'PY'
+          import json
+          import subprocess
+          import re
+          from pathlib import Path
+          from urllib.parse import quote, unquote, urlparse
+
+          output = Path("reels.json")
+          old = {}
+
+          if output.exists():
+              try:
+                  for item in json.loads(output.read_text(encoding="utf-8")):
+                      key = unquote(urlparse(item["v"]).path).split("/")[-1]
+                      old[key] = item
+              except Exception:
+                  pass
+
+          files = subprocess.check_output(
+              ["git", "ls-files", "-z"]
+          ).decode("utf-8").split("\0")
+
+          reels = []
+
+          for file in files:
+              if not file.lower().endswith(".mp4"):
+                  continue
+
+              path = Path(file)
+
+              dates = subprocess.check_output(
+                  ["git", "log", "--diff-filter=A",
+                   "--format=%ct", "--", file]
+              ).decode().splitlines()
+
+              timestamp = int(dates[-1]) if dates else 0
+
+              title = path.stem
+              title = re.sub(r"[_-]+", " ", title)
+              title = re.sub(r"#[^\s]+", "", title)
+              title = re.sub(r"@[^\s]+", "", title)
+              title = re.sub(r"\s+", " ", title).strip()
+
+              previous = old.get(path.name, {})
+
+              item = {
+                  "t": previous.get("t") or title or path.stem,
+                  "v": quote(file, safe="/"),
+                  "date": timestamp
+              }
+
+              if previous.get("poster"):
+                  item["poster"] = previous["poster"]
+
+              reels.append(item)
+
+          reels.sort(
+              key=lambda item: (item["date"], item["v"]),
+              reverse=True
+          )
+
+          output.write_text(
+              json.dumps(reels, ensure_ascii=False, indent=2),
+              encoding="utf-8"
+          )
+
+          print(f"Toplam {len(reels)} video listelendi.")
+          PY
+
+      - name: Listeyi kaydet
+        run: |
+          git config user.name "Arabacilar Reels Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reels.json
+
+          if git diff --cached --quiet; then
+            echo "Degisiklik yok."
+          else
+            git commit -m "Reels arsivi otomatik guncellendi"
+            git push
+          fi
