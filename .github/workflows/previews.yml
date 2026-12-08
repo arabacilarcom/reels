@@ -1,0 +1,74 @@
+name: Arabacilar Reels Previews
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.mp4'
+      - '**.MP4'
+      - '**.mov'
+      - '**.MOV'
+      - '.github/workflows/previews.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reels-previews
+  cancel-in-progress: false
+
+jobs:
+  previews:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Generate previews
+        shell: bash
+        run: |
+          mkdir -p previews
+
+          while IFS= read -r -d '' file; do
+            name="$(basename "$file")"
+            output="previews/${name}.webp"
+
+            if [ ! -s "$output" ]; then
+              ffmpeg -hide_banner -loglevel error \
+                -ss 2 -i "$file" \
+                -frames:v 1 \
+                -vf "scale=360:-2" \
+                -c:v libwebp -quality 82 \
+                -y "$output" || true
+
+              if [ ! -s "$output" ]; then
+                ffmpeg -hide_banner -loglevel error \
+                  -i "$file" \
+                  -frames:v 1 \
+                  -vf "scale=360:-2" \
+                  -c:v libwebp -quality 82 \
+                  -y "$output" || true
+              fi
+            fi
+          done < <(
+            find . -type f \
+              \( -iname '*.mp4' -o -iname '*.mov' \) \
+              -not -path './.git/*' -print0
+          )
+
+      - name: Save previews
+        run: |
+          git config user.name "Arabacilar Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add previews/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update reels previews"
+            git push
+          fi
