@@ -1,3 +1,4 @@
+
 name: Arabacilar Reels Previews
 
 on:
@@ -15,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: reels-previews
+  group: reels-repo-write
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install FFmpeg
         run: |
@@ -64,11 +67,18 @@ jobs:
           )
 
       - name: Save previews
+        shell: bash
         run: |
           git config user.name "Arabacilar Bot"
           git config user.email "actions@users.noreply.github.com"
+
           git add previews/
+
           if ! git diff --cached --quiet; then
             git commit -m "Update reels previews"
-            git push
+
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "Degisiklik yok."
           fi
